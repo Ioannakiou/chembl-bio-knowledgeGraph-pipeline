@@ -1,57 +1,94 @@
 # ChEMBL Biomedical Knowledge Graph Pipeline
 
-An end-to-end bioinformatics data pipeline that extracts drug-target mechanism data from ChEMBL, transforms it into graph-ready datasets, and loads it into Neo4j for biological relationship exploration.
+An end-to-end biomedical data engineering project that integrates drug-target mechanisms from ChEMBL with disease-gene associations from Open Targets into a Neo4j knowledge graph.
 
-This project demonstrates data engineering, knowledge graph modeling, and backend development skills applied to biomedical datasets.
+The pipeline extracts, transforms, enriches, and loads biomedical entities into a graph structure that supports biological exploration and translational research questions.
 
 ---
 
-## Project Goal
+## Project Overview
 
-The goal of this project is to build a reproducible pipeline that:
+This project builds a biomedical knowledge graph connecting:
 
-- extracts pharmacological mechanism data from ChEMBL
-- transforms raw API responses into graph-ready entities and relationships
-- loads the data into Neo4j
-- enables graph exploration through Cypher queries
-- serves as a foundation for future disease-drug-target analysis
+- drugs
+- protein targets
+- genes
+- diseases
+
+using publicly available bioinformatics resources.
+
+The graph integrates:
+
+- pharmacological mechanisms from ChEMBL
+- disease-associated genes from Open Targets
+- protein-to-gene mappings
+- graph relationships modeled in Neo4j
+
+---
+
+## Knowledge Graph Model
+
+```text
+(:Drug)-[:TARGETS]->(:Target)-[:ENCODED_BY]->(:Gene)<-[:ASSOCIATED_WITH]-(:Disease)
+```
+
+### Node Types
+
+- `Drug`
+- `Target`
+- `Gene`
+- `Disease`
+
+### Relationship Types
+
+- `TARGETS`
+- `ENCODED_BY`
+- `ASSOCIATED_WITH`
 
 ---
 
 ## Biological Use Case
 
-This project models the following relationship:
+This graph enables exploration of biologically meaningful questions such as:
 
-```text
-(:Drug)-[:TARGETS]->(:Target)
-```
-
-Each relationship stores:
-
-- mechanism of action
-- action type
-- clinical development phase
-
-Example biological questions:
-
-- Which drugs target kinase proteins?
-- Which proteins are targeted by the largest number of drugs?
-- What mechanisms of action are most common among approved drugs?
-- Which drugs target a specific protein family?
+- Which drugs target proteins encoded by genes associated with breast cancer?
+- Which genes are targeted by the highest number of approved drugs?
+- Which targets are involved in disease-associated pathways?
+- Which disease-associated genes have existing therapeutic interventions?
 
 ---
 
-## Tech Stack
+## Example Biological Query
+
+```cypher
+MATCH (disease:Disease)-[:ASSOCIATED_WITH]->(gene:Gene)
+<-[:ENCODED_BY]-(target:Target)
+<-[:TARGETS]-(drug:Drug)
+
+RETURN disease.name,
+       gene.symbol,
+       target.name,
+       drug.name
+LIMIT 25;
+```
+
+This query identifies drugs targeting proteins encoded by genes associated with breast cancer.
+
+---
+
+## Technologies Used
 
 - Python 3.12
 - Pandas
-- ChEMBL API
+- Requests
 - Neo4j
 - Cypher
 - Docker
 - Pytest
-- WSL
+- ChEMBL API
+- Open Targets GraphQL API
 - VS Code
+- WSL2
 
 ---
 
@@ -73,6 +110,9 @@ chembl-bio-kg-pipeline/
 │
 ├── cypher/
 ├── tests/
+├── docs/
+│   └── images/
+│
 ├── docker-compose.yml
 ├── requirements.txt
 ├── pytest.ini
@@ -81,25 +121,54 @@ chembl-bio-kg-pipeline/
 
 ---
 
-## Data Pipeline Workflow
+## Data Sources
 
-### 1. Extract
+### ChEMBL
 
-Pull mechanism data from ChEMBL API:
+Used for:
+
+- drug-target relationships
+- mechanism of action
+- pharmacological metadata
+- target identifiers
+
+Source:
+
+https://www.ebi.ac.uk/chembl/
+
+---
+
+### Open Targets
+
+Used for:
+
+- disease-gene associations
+- disease relevance scores
+- gene identifiers
+
+Source:
+
+https://platform.opentargets.org/
+
+---
+
+## Pipeline Workflow
+
+### 1. Extract ChEMBL Mechanism Data
 
 ```bash
 python -m src.extract.fetch_chembl_mechanisms
 ```
 
-This retrieves:
+Retrieves:
 
 - molecule IDs
 - target IDs
 - mechanism of action
 - action type
-- max clinical phase
+- clinical phase
 
-Raw output:
+Output:
 
 ```text
 data/raw/chembl_mechanisms_raw.csv
@@ -107,113 +176,124 @@ data/raw/chembl_mechanisms_raw.csv
 
 ---
 
-### 2. Transform
+### 2. Enrich ChEMBL Metadata
 
-Convert raw ChEMBL records into graph-ready datasets:
+```bash
+python -m src.extract.enrich_chembl_metadata
+```
+
+Adds:
+
+- drug names
+- target names
+
+Output:
+
+```text
+data/raw/chembl_mechanisms_enriched.csv
+```
+
+---
+
+### 3. Extract Target-Gene Metadata
+
+```bash
+python -m src.extract.enrich_target_gene_metadata
+```
+
+Adds:
+
+- UniProt accessions
+- gene symbols
+- organism metadata
+
+Output:
+
+```text
+data/raw/chembl_target_gene_metadata.csv
+```
+
+---
+
+### 4. Extract Disease-Gene Associations
+
+```bash
+python -m src.extract.fetch_open_targets_disease_associations
+```
+
+Retrieves disease-associated genes from Open Targets.
+
+Current implementation focuses on:
+
+- breast cancer
+
+Output:
+
+```text
+data/raw/open_targets_breast_cancer_associations.csv
+```
+
+---
+
+### 5. Transform Data into Graph Tables
 
 ```bash
 python -m src.transform.build_graph_tables
 ```
 
-Generated files:
+Creates:
 
-- `drugs.csv`
-- `targets.csv`
-- `drug_target_edges.csv`
-
-Current dataset size:
-
-- 799 Drug nodes
-- 226 Target nodes
-- 1000 Drug-target relationships
+- drugs.csv
+- targets.csv
+- genes.csv
+- diseases.csv
+- drug_target_edges.csv
+- target_gene_edges.csv
+- disease_gene_edges.csv
 
 ---
 
-### 3. Load
-
-Load transformed data into Neo4j:
+### 6. Load into Neo4j
 
 ```bash
 python -m src.load.load_to_neo4j
 ```
 
-This step:
+Loads:
 
-- creates Neo4j constraints
-- loads nodes
-- loads relationships
-- prevents duplicate entities
+- nodes
+- relationships
+- constraints
 
----
-
-### 4. Query
-
-Explore graph relationships inside Neo4j browser.
-
-Neo4j Browser:
-
-```text
-http://localhost:7474
-```
+using Cypher and Neo4j MERGE operations.
 
 ---
 
-## Setup Instructions
+## Neo4j Setup
 
-### Clone repository
-
-```bash
-git clone https://github.com/YOUR_USERNAME/chembl-bio-kg-pipeline.git
-cd chembl-bio-kg-pipeline
-```
-
-### Create virtual environment
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### Configure environment variables
-
-Create `.env` file:
-
-```env
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USER=neo4j
-NEO4J_PASSWORD=password123
-CHEMBL_BASE_URL=https://www.ebi.ac.uk/chembl/api/data
-```
-
----
-
-## Running Neo4j
-
-Start Neo4j container:
+### Start Neo4j
 
 ```bash
 docker compose up -d
 ```
 
-Check running containers:
+### Check Running Containers
 
 ```bash
 docker ps
 ```
 
-Stop container:
+### Stop Neo4j
 
 ```bash
 docker compose down
 ```
 
-Neo4j Browser:
+---
+
+## Neo4j Browser
+
+Open:
 
 ```text
 http://localhost:7474
@@ -223,36 +303,80 @@ http://localhost:7474
 
 ## Example Cypher Queries
 
-### Find targets for a specific drug
+### Drugs targeting disease-associated genes
 
 ```cypher
-MATCH (d:Drug)-[r:TARGETS]->(t:Target)
-WHERE toLower(d.name) CONTAINS "imatinib"
-RETURN d.name, t.name, r.action_type;
+MATCH (disease:Disease)-[:ASSOCIATED_WITH]->(gene:Gene)
+<-[:ENCODED_BY]-(target:Target)
+<-[:TARGETS]-(drug:Drug)
+
+RETURN disease.name,
+       gene.symbol,
+       drug.name
+LIMIT 25;
 ```
 
-### Most frequently targeted proteins
+---
+
+### Most targeted genes
 
 ```cypher
-MATCH (d:Drug)-[:TARGETS]->(t:Target)
-RETURN t.name, count(d) AS number_of_drugs
+MATCH (drug:Drug)-[:TARGETS]->(:Target)-[:ENCODED_BY]->(gene:Gene)
+
+RETURN gene.symbol,
+       count(drug) AS number_of_drugs
+
 ORDER BY number_of_drugs DESC
 LIMIT 20;
 ```
 
-### Show graph structure
+---
+
+### Disease-associated genes with highest association scores
 
 ```cypher
-MATCH (d:Drug)-[r:TARGETS]->(t:Target)
-RETURN d, r, t
+MATCH (d:Disease)-[r:ASSOCIATED_WITH]->(g:Gene)
+
+RETURN d.name,
+       g.symbol,
+       r.score
+
+ORDER BY r.score DESC
+LIMIT 20;
+```
+
+---
+
+### Graph Visualization Query
+
+```cypher
+MATCH (d:Disease)-[:ASSOCIATED_WITH]->(g:Gene)
+<-[:ENCODED_BY]-(t:Target)
+<-[:TARGETS]-(drug:Drug)
+
+RETURN d,g,t,drug
 LIMIT 50;
 ```
 
 ---
 
-## Testing
+## Knowledge Graph Visualization
 
-Run unit tests:
+Add Neo4j screenshot here:
+
+```text
+docs/images/knowledge_graph.png
+```
+
+Markdown image reference:
+
+```markdown
+![Knowledge Graph](docs/images/knowledge_graph.png)
+```
+
+---
+
+## Running Tests
 
 ```bash
 pytest
@@ -260,47 +384,79 @@ pytest
 
 ---
 
-## Challenges Encountered
+## Engineering Challenges Solved
 
-During development I encountered and resolved:
+During development the project addressed several real-world data engineering and bioinformatics challenges:
 
-- WSL virtual environment setup issues
-- Docker credential configuration issues
-- ChEMBL schema mismatches
-- missing molecule/target names in API responses
-- pytest import path issues
+- WSL environment setup
+- Docker integration
+- Neo4j containerization
+- API schema inconsistencies
+- identifier mapping between biomedical resources
+- incremental graph enrichment
+- graph schema evolution
+- ETL debugging
+- missing metadata handling
+- Cypher relationship modeling
 
-These reflect real-world debugging scenarios common in data engineering workflows.
+---
+
+## Current Dataset
+
+Current graph includes:
+
+- Drug nodes
+- Target nodes
+- Gene nodes
+- Disease nodes
+- Drug-target relationships
+- Target-gene relationships
+- Disease-gene associations
 
 ---
 
 ## Future Improvements
 
-- integrate Open Targets disease associations
-- integrate Reactome pathways
-- enrich target metadata using UniProt
-- add FastAPI endpoints
-- implement graph algorithms for target prioritization
-- deploy API
-- build a frontend dashboard
+Planned extensions include:
 
-Future graph model:
-
-```text
-Disease → Gene ← Drug
-Gene → Pathway
-```
+- pathway integration (Reactome)
+- UniProt enrichment
+- FastAPI backend
+- graph algorithms
+- drug repurposing analysis
+- visualization dashboard
+- multi-disease support
+- graph embeddings
+- GDS algorithms
+- deployment pipeline
 
 ---
 
 ## Why I Built This
 
-My background combines bioinformatics, healthcare data systems, and graph databases.
+This project was built to strengthen practical experience in:
 
-This project was built to strengthen my portfolio in:
-
-- bioinformatics engineering
 - biomedical data engineering
+- bioinformatics infrastructure
 - knowledge graphs
-- backend development
-- computational biology infrastructure
+- graph databases
+- backend engineering
+- translational bioinformatics
+
+while combining biological reasoning with scalable data pipeline design.
+
+---
+
+## References
+
+### ChEMBL
+
+https://www.ebi.ac.uk/chembl/
+
+### Open Targets
+
+https://platform.opentargets.org/
+
+### Neo4j
+
+https://neo4j.com/

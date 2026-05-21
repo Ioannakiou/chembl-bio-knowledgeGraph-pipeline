@@ -73,12 +73,65 @@ class Neo4jLoader:
         """
 
         self.run_query(query, {"rows": rows})
+        
+    def load_genes(self) -> None:
+        rows = self.load_rows("genes.csv")
+
+        query = """
+        UNWIND $rows AS row
+        MERGE (g:Gene {uniprot_id: row.uniprot_id})
+        SET g.symbol = row.gene_symbol,
+            g.organism = row.organism
+        """
+
+        self.run_query(query, {"rows": rows})
+        
+    def load_target_gene_relationships(self) -> None:
+        rows = self.load_rows("target_gene_edges.csv")
+
+        query = """
+        UNWIND $rows AS row
+        MATCH (t:Target {target_id: row.target_id})
+        MATCH (g:Gene {uniprot_id: row.uniprot_id})
+        MERGE (t)-[:ENCODED_BY]->(g)
+        """
+
+        self.run_query(query, {"rows": rows})
+        
+    def load_diseases(self) -> None:
+        rows = self.load_rows("diseases.csv")
+
+        query = """
+        UNWIND $rows AS row
+        MERGE (d:Disease {disease_id: row.disease_id})
+        SET d.name = row.disease_name
+        """
+
+        self.run_query(query, {"rows": rows})
+        
+    def load_disease_gene_relationships(self) -> None:
+        rows = self.load_rows("disease_gene_edges.csv")
+
+        query = """
+        UNWIND $rows AS row
+        MATCH (d:Disease {disease_id: row.disease_id})
+        MERGE (g:Gene {symbol: row.gene_symbol})
+        SET g.ensembl_gene_id = row.ensembl_gene_id
+        MERGE (d)-[r:ASSOCIATED_WITH]->(g)
+        SET r.score = row.association_score
+        """
+
+        self.run_query(query, {"rows": rows})
 
     def load_all(self) -> None:
         self.create_constraints()
         self.load_drugs()
         self.load_targets()
+        self.load_genes()
+        self.load_diseases()
         self.load_drug_target_relationships()
+        self.load_target_gene_relationships()
+        self.load_disease_gene_relationships()
 
 
 def main() -> None:
